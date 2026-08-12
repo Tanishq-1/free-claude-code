@@ -215,6 +215,8 @@ class OpenAIChatTransport:
         endpoint_transport: httpx2.AsyncBaseTransport | None = None,
         api_key_provider: OpenAIAsyncCredentialProvider | None = None,
         validate_prepared_body: PreparedBodyValidator | None = None,
+        on_stream_created: Callable[[], None] | None = None,
+        on_stream_error: Callable[[Exception], None] | None = None,
     ) -> None:
         self._client = client
         self._admission = admission
@@ -235,6 +237,8 @@ class OpenAIChatTransport:
         self._correction_steps = _correction_steps(
             behavior, self._output_caps, self._text_only
         )
+        self._on_stream_created = on_stream_created
+        self._on_stream_error = on_stream_error
 
     def _log_stream_transport_error(
         self,
@@ -435,14 +439,21 @@ class OpenAIChatTransport:
             if on_event is not None:
                 on_event(event)
 
-        stream = scope.retain(
-            OpenAIStreamAdapter(
-                await client.chat.completions.create(**create_body, stream=True),
-                read_timeout_s=self._read_timeout_s,
-                on_event=observed,
-                transform_event=self._behavior.normalize_chunk,
+        try:
+            stream = scope.retain(
+                OpenAIStreamAdapter(
+                    await client.chat.completions.create(**create_body, stream=True),
+                    read_timeout_s=self._read_timeout_s,
+                    on_event=observed,
+                    transform_event=self._behavior.normalize_chunk,
+                )
             )
-        )
+        except Exception as error:
+            if self._on_stream_error is not None:
+                self._on_stream_error(error)
+            raise
+        if self._on_stream_created is not None:
+            self._on_stream_created()
         if native_chat:
             return stream
         return scope.adopt(self._behavior.normalize_stream(stream, body))

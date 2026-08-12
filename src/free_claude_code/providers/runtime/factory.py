@@ -9,6 +9,7 @@ from free_claude_code.application.errors import (
     ApplicationUnavailableError,
     UnknownProviderError,
 )
+from free_claude_code.config.api_keys import api_key_values
 from free_claude_code.config.custom_providers import CustomProviderDefinition
 from free_claude_code.config.provider_catalog import PROVIDER_CATALOG
 from free_claude_code.config.settings import Settings
@@ -202,8 +203,14 @@ def prepare_provider(
                     f"Provider {provider_id!r} lacks native Messages execution"
                 )
             return provider
+        provider_settings = settings.providers.get(provider_id)
+        api_keys = (
+            api_key_values(provider_settings.api_keys)
+            if provider_settings is not None
+            else []
+        )
         return create_openai_chat_provider(
-            provider_id, config, admission, history_cache
+            provider_id, config, admission, history_cache, api_keys=api_keys
         )
 
     return construct
