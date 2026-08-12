@@ -1,8 +1,11 @@
 """OpenAI-compatible provider family."""
 
+from collections.abc import Iterable
+
 from free_claude_code.providers.admission import ProviderAdmissionController
 from free_claude_code.providers.base import ProviderConfig
 from free_claude_code.providers.history_negotiation import HistoryModeCache
+from free_claude_code.providers.key_pool import KeyPool, parse_api_keys
 
 from .base_url import openai_v1_base_url
 from .behavior import OpenAIChatBehavior
@@ -43,11 +46,21 @@ def create_openai_chat_provider(
     config: ProviderConfig,
     admission: ProviderAdmissionController,
     history_cache: HistoryModeCache | None = None,
+    *,
+    api_keys: Iterable[str] = (),
 ) -> OpenAIChatProvider:
-    """Construct one profile-driven provider."""
+    """Construct one profile-driven provider.
+
+    When several API keys are configured, a rotating KeyPool is attached so the
+    provider fails over between them on rate-limit/auth errors (issue #1301).
+    The ordered list comes from the settings' ``ApiKeyList``; a single key keeps
+    static behaviour.
+    """
     profile = OPENAI_CHAT_PROFILES.get(provider_id)
     if profile is None:
         raise KeyError(f"No declarative OpenAI-chat profile for {provider_id!r}")
+    keys = list(api_keys) or parse_api_keys(config.api_key or "")
+    key_pool = KeyPool(keys) if len(keys) > 1 else None
     return OpenAIChatProvider(
         config,
         profile=profile,
@@ -56,6 +69,7 @@ def create_openai_chat_provider(
         default_headers=(
             {"User-Agent": profile.user_agent} if profile.user_agent else None
         ),
+        key_pool=key_pool,
     )
 
 
