@@ -13,6 +13,9 @@ from free_claude_code.config.settings import Settings
 from free_claude_code.providers.base import BaseProvider
 from free_claude_code.providers.nvidia_nim import NvidiaNimProvider
 from free_claude_code.providers.runtime import ProviderRuntime
+from free_claude_code.providers.runtime.discovery import (
+    self_sufficient_local_provider_ids,
+)
 from free_claude_code.runtime.provider_manager import ProviderRuntimeManager
 from tests.runtime.catalog_support import finish_discovery, finish_publication
 
@@ -98,8 +101,11 @@ async def test_discovery_error_follows_attempt_and_generation_without_losing_cac
         ) as warning:
             result = await manager.refresh_model_list_cache()
         message = result.failure_messages["nvidia_nim"]
+        local_ids = set(self_sufficient_local_provider_ids())
         assert "proxy" in message
-        assert manager.catalog_status()["provider_errors"] == {"nvidia_nim": message}
+        assert manager.catalog_status()["provider_errors"] == dict.fromkeys(
+            ("nvidia_nim", *local_ids), message
+        )
         assert manager.cached_model_ids()["nvidia_nim"] == frozenset({"one"})
         assert warning.call_args.args[-1] == message
         assert "secret-canary" not in str(warning.call_args)
@@ -114,17 +120,18 @@ async def test_discovery_error_follows_attempt_and_generation_without_losing_cac
         provider.list_model_infos.side_effect = held
         refresh = asyncio.create_task(manager.refresh_provider("nvidia_nim"))
         await entered.wait()
-        local_states = dict.fromkeys(("lmstudio", "llamacpp", "ollama"), "unavailable")
         assert manager.catalog_status()["providers"] == {
             "nvidia_nim": "starting",
-            **local_states,
+            **dict.fromkeys(local_ids, "failed"),
         }
-        assert manager.catalog_status()["provider_errors"] == {}
+        assert manager.catalog_status()["provider_errors"] == dict.fromkeys(
+            local_ids, message
+        )
         release.set()
         assert (await refresh).failure_messages == {}
         assert manager.catalog_status()["providers"] == {
             "nvidia_nim": "ready",
-            **local_states,
+            **dict.fromkeys(local_ids, "failed"),
         }
         provider.list_model_infos.side_effect = httpx2.ProxyError("secret-canary")
         await manager.refresh_provider("nvidia_nim")
@@ -261,18 +268,19 @@ async def test_catalog_publication_tracks_warm_refresh_and_direct_cache() -> Non
     )
 
     await asyncio.gather(*manager._publications)
-    assert publisher.events == ["publish", "publish", "publish"]
+    warm_catalog = (
+        "nvidia_nim/warm-model",
+        "lmstudio/warm-model",
+        "llamacpp/warm-model",
+        "ollama/warm-model",
+    )
+    assert publisher.events == ["publish"] * 6
     assert publisher.snapshots == [
         ("nvidia_nim/one", ("nvidia_nim/warm-model",)),
-        (
-            "nvidia_nim/one",
-            (
-                "nvidia_nim/warm-model",
-                "lmstudio/warm-model",
-                "llamacpp/warm-model",
-                "ollama/warm-model",
-            ),
-        ),
+        ("nvidia_nim/one", warm_catalog),
+        ("nvidia_nim/one", warm_catalog),
+        ("nvidia_nim/one", warm_catalog),
+        ("nvidia_nim/one", warm_catalog),
         (
             "nvidia_nim/one",
             (
@@ -285,6 +293,7 @@ async def test_catalog_publication_tracks_warm_refresh_and_direct_cache() -> Non
     ]
 
     await manager.close()
+    assert publisher.events == ["publish"] * 6
 
 
 @pytest.mark.asyncio
@@ -302,8 +311,12 @@ async def test_failed_startup_discovery_still_ensures_a_fresh_catalog() -> None:
 
     result = await manager.refresh_model_list_cache()
 
-    assert result.failed_provider_ids == ("nvidia_nim",)
-    await finish_publication(manager)
+    assert result.failed_provider_ids == (
+        "nvidia_nim",
+        "lmstudio",
+        "llamacpp",
+        "ollama",
+    )
     assert publisher.events == ["publish"]
     assert publisher.snapshots == [("nvidia_nim/configured", ())]
     await manager.close()
