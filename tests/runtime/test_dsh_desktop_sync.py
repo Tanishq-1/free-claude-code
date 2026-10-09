@@ -11,6 +11,9 @@ from ruamel.yaml import YAML
 
 from free_claude_code.application.model_metadata import ProviderModelInfo
 from free_claude_code.harnesses import dsh_desktop_integration as desktop
+from free_claude_code.providers.runtime.discovery import (
+    self_sufficient_local_provider_ids,
+)
 from tests.runtime.catalog_support import (
     finish_discovery,
     finish_publication,
@@ -73,10 +76,12 @@ async def test_late_catalog_updates_and_disconnect_remains_removed(connected):
     )
     await finish_publication(runtime.provider_manager)
     await settle(runtime)
-    assert {model["id"] for model in route()["models"]} == {
-        "nvidia_nim/one",
-        "nvidia_nim/two",
+    local_ids = {
+        f"{provider_id}/one" for provider_id in self_sufficient_local_provider_ids()
     }
+    assert {model["id"] for model in route()["models"]} == (
+        {"nvidia_nim/one", "nvidia_nim/two"} | local_ids
+    )
     await runtime.disconnect_dsh_desktop()
     runtime._integrations.catalog_changed()
     await settle(runtime)
