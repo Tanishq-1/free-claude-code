@@ -25,10 +25,12 @@ from free_claude_code.application.model_catalog import read_model_catalog
 from free_claude_code.application.model_metadata import ProviderModelRefreshResult
 from free_claude_code.config.admin.custom_providers import CustomProviderMutation
 from free_claude_code.config.admin.manifest import FIELD_BY_KEY
+from free_claude_code.config.api_keys import first_api_key, normalize_api_keys
 from free_claude_code.config.errors import ConfigConflictError
 from free_claude_code.config.provider_catalog import (
     PROVIDER_CATALOG,
     ProviderAuthKind,
+    ProviderDescriptor,
 )
 from free_claude_code.core.json_types import JsonObject, JsonValue
 from free_claude_code.core.openai_base_url import openai_v1_base_url
@@ -173,17 +175,27 @@ async def local_provider_status(
     provider_id: str, request: Request, services: ApiServices = Depends(get_services)
 ):
     require_loopback_admin(request)
-    if provider_id not in LOCAL_PROVIDER_PATHS:
+    descriptor = PROVIDER_CATALOG.get(provider_id)
+    if descriptor is None or descriptor.local_probe_path is None:
         raise HTTPException(status_code=404, detail="Local provider not found")
+    if descriptor.base_url_env is None:
+        raise AssertionError(f"Local provider {provider_id!r} has no base URL setting.")
     values = {
         key: entry.value or ""
         for key, entry in (await services.admin.admin_values()).items()
     }
+    credentials: dict[str, str] = {}
+    if provider_id == "custom":
+        credentials = {
+            "api_key": _configured_api_key(values, descriptor.credential_env),
+            "proxy": values.get(descriptor.proxy_env or "", ""),
+        }
 
     return await _check_local_provider(
         provider_id,
-        _local_provider_url(provider_id, values),
-        LOCAL_PROVIDER_PATHS[provider_id],
+        _local_provider_url(provider_id, descriptor, values),
+        descriptor.local_probe_path,
+        **credentials,
     )
 
 
@@ -198,15 +210,18 @@ async def local_providers_status(
     }
 
     async def _probe(provider_id: str, path: str) -> JsonObject | None:
-        base_url = _local_provider_url(provider_id, values)
+        descriptor = PROVIDER_CATALOG[provider_id]
+        base_url = _local_provider_url(provider_id, descriptor, values)
         if provider_id == "custom" and not base_url.strip():
             # The custom endpoint only appears once a base URL is configured.
             return None
-        api_key = values.get("CUSTOM_API_KEY", "") if provider_id == "custom" else ""
-        proxy = values.get("CUSTOM_PROXY", "") if provider_id == "custom" else ""
-        return await _check_local_provider(
-            provider_id, base_url, path, api_key=api_key, proxy=proxy
-        )
+        credentials: dict[str, str] = {}
+        if provider_id == "custom":
+            credentials = {
+                "api_key": _configured_api_key(values, descriptor.credential_env),
+                "proxy": values.get(descriptor.proxy_env or "", ""),
+            }
+        return await _check_local_provider(provider_id, base_url, path, **credentials)
 
     checks = [
         check
@@ -569,19 +584,26 @@ def _filtered_values(values: Mapping[str, JsonValue]) -> JsonObject:
     return {key: value for key, value in values.items() if key in FIELD_BY_KEY}
 
 
-def _local_provider_url(provider_id: str, values: dict[str, str]) -> str:
-    if provider_id == "lmstudio":
-        return values.get("LM_STUDIO_BASE_URL", "")
-    if provider_id == "llamacpp":
-        return values.get("LLAMACPP_BASE_URL", "")
-    if provider_id == "ollama":
-        return values.get("OLLAMA_BASE_URL", "")
+def _configured_api_key(values: dict[str, str], env: str | None) -> str:
+    """Admin values store credential fields in their persisted JSON form."""
+    if not env:
+        return ""
+    try:
+        return first_api_key(normalize_api_keys(values.get(env, ""))) or ""
+    except ValueError:
+        return ""
+
+
+def _local_provider_url(
+    provider_id: str, descriptor: ProviderDescriptor, values: dict[str, str]
+) -> str:
+    configured = values.get(descriptor.base_url_env or "", "")
     if provider_id == "custom":
         # The runtime's custom profile normalizes the configured URL to its
         # OpenAI ``/v1`` API base, so probe the same base the runtime uses.
-        configured = values.get("CUSTOM_BASE_URL", "").strip()
-        return openai_v1_base_url(configured) if configured else ""
-    return ""
+        cleaned = configured.strip()
+        return openai_v1_base_url(cleaned) if cleaned else ""
+    return configured
 
 
 async def _check_local_provider(
@@ -607,12 +629,14 @@ async def _check_local_provider(
     url = f"{clean_url}{path}"
     started = perf_counter()
     headers = {"Authorization": f"Bearer {api_key.strip()}"} if api_key.strip() else {}
+    # The runtime routes custom provider traffic through CUSTOM_PROXY, so the
+    # status probe must use the same transport to agree with it.
+    if proxy.strip():
+        client = httpx.AsyncClient(timeout=1.5, proxy=proxy.strip())
+    else:
+        client = httpx.AsyncClient(timeout=1.5)
     try:
-        # The runtime routes custom provider traffic through CUSTOM_PROXY, so
-        # the status probe must use the same transport to agree with it.
-        async with httpx.AsyncClient(
-            timeout=1.5, proxy=proxy.strip() or None
-        ) as client:
+        async with client:
             # Only attach headers when a credential is configured — keyless
             # local providers must not receive an Authorization header at all.
             if headers:

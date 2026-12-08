@@ -1629,7 +1629,7 @@ async def test_keyless_custom_provider_installs_authorization_stripper() -> None
             ProviderAdmissionRegistry(ProviderAdmissionLimits.from_settings(settings)),
         )
 
-    http_client = mock_client.call_args.kwargs["http_client"]
+    http_client: httpx2.AsyncClient = mock_client.call_args.kwargs["http_client"]
     assert http_client is not None
     assert _drop_authorization_header in http_client.event_hooks["request"]
 

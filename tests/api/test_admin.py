@@ -2554,7 +2554,7 @@ def test_admin_local_provider_status_reports_reachable(
         async def __aexit__(self, *args: object):
             return None
 
-        async def get(self, url: str, headers=None):
+        async def get(self, url: str, headers: dict[str, str] | None = None):
             return httpx.Response(200, json={"data": []})
 
     with patch("free_claude_code.api.admin_routes.httpx.AsyncClient", FakeAsyncClient):
@@ -2599,7 +2599,9 @@ def test_admin_local_provider_status_checks_only_requested_provider(
     assert calls == 1
 
 
-def test_admin_custom_provider_status_sends_configured_api_key(monkeypatch, tmp_path):
+def test_admin_custom_provider_status_sends_configured_api_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     _set_home(monkeypatch, tmp_path)
     _clear_process_config(monkeypatch)
     monkeypatch.setenv("CUSTOM_BASE_URL", "http://custom.local/v1")
@@ -2609,16 +2611,16 @@ def test_admin_custom_provider_status_sends_configured_api_key(monkeypatch, tmp_
     observed_headers: dict[str, dict[str, str]] = {}
 
     class AuthCheckingAsyncClient:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: object, **kwargs: object):
             pass
 
         async def __aenter__(self):
             return self
 
-        async def __aexit__(self, *args):
+        async def __aexit__(self, *args: object):
             return None
 
-        async def get(self, url: str, headers=None):
+        async def get(self, url: str, headers: dict[str, str] | None = None):
             observed_headers[url] = dict(headers or {})
             if url.startswith("http://custom.local/v1"):
                 authorized = (headers or {}).get("Authorization") == (
@@ -2635,7 +2637,8 @@ def test_admin_custom_provider_status_sends_configured_api_key(monkeypatch, tmp_
 
     assert response.status_code == 200
     providers = {
-        provider["provider_id"]: provider for provider in response.json()["providers"]
+        string_payload(provider["provider_id"]): provider
+        for provider in object_array(response_object(response)["providers"])
     }
     assert providers["custom"]["status"] == "reachable"
     assert observed_headers["http://custom.local/v1/models"] == {
@@ -2647,8 +2650,8 @@ def test_admin_custom_provider_status_sends_configured_api_key(monkeypatch, tmp_
 
 
 def test_admin_custom_provider_status_probes_keyless_endpoint_without_auth(
-    monkeypatch, tmp_path
-):
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     _set_home(monkeypatch, tmp_path)
     _clear_process_config(monkeypatch)
     monkeypatch.setenv("CUSTOM_BASE_URL", "http://custom.local/v1")
@@ -2658,16 +2661,16 @@ def test_admin_custom_provider_status_probes_keyless_endpoint_without_auth(
     observed_headers: dict[str, dict[str, str]] = {}
 
     class KeylessAsyncClient:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: object, **kwargs: object):
             pass
 
         async def __aenter__(self):
             return self
 
-        async def __aexit__(self, *args):
+        async def __aexit__(self, *args: object):
             return None
 
-        async def get(self, url: str, headers=None):
+        async def get(self, url: str, headers: dict[str, str] | None = None):
             observed_headers[url] = dict(headers or {})
             return httpx.Response(200, json={"data": []})
 
@@ -2678,13 +2681,16 @@ def test_admin_custom_provider_status_probes_keyless_endpoint_without_auth(
 
     assert response.status_code == 200
     providers = {
-        provider["provider_id"]: provider for provider in response.json()["providers"]
+        string_payload(provider["provider_id"]): provider
+        for provider in object_array(response_object(response)["providers"])
     }
     assert providers["custom"]["status"] == "reachable"
     assert observed_headers["http://custom.local/v1/models"] == {}
 
 
-def test_admin_custom_provider_status_probes_normalized_v1_base(monkeypatch, tmp_path):
+def test_admin_custom_provider_status_probes_normalized_v1_base(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """A server-root CUSTOM_BASE_URL must be probed where the runtime looks.
 
     The custom profile normalizes the configured URL to its OpenAI ``/v1``
@@ -2700,16 +2706,16 @@ def test_admin_custom_provider_status_probes_normalized_v1_base(monkeypatch, tmp
     probed_urls: list[str] = []
 
     class VersionedModelsAsyncClient:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: object, **kwargs: object):
             pass
 
         async def __aenter__(self):
             return self
 
-        async def __aexit__(self, *args):
+        async def __aexit__(self, *args: object):
             return None
 
-        async def get(self, url: str, headers=None):
+        async def get(self, url: str, headers: dict[str, str] | None = None):
             probed_urls.append(url)
             if url == "http://custom.local/v1/models":
                 return httpx.Response(200, json={"data": []})
@@ -2723,14 +2729,17 @@ def test_admin_custom_provider_status_probes_normalized_v1_base(monkeypatch, tmp
 
     assert response.status_code == 200
     providers = {
-        provider["provider_id"]: provider for provider in response.json()["providers"]
+        string_payload(provider["provider_id"]): provider
+        for provider in object_array(response_object(response)["providers"])
     }
     assert providers["custom"]["status"] == "reachable"
     assert "http://custom.local/v1/models" in probed_urls
     assert "http://custom.local/models" not in probed_urls
 
 
-def test_admin_custom_provider_status_uses_configured_proxy(monkeypatch, tmp_path):
+def test_admin_custom_provider_status_uses_configured_proxy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """The probe must route through CUSTOM_PROXY like the runtime does."""
     _set_home(monkeypatch, tmp_path)
     _clear_process_config(monkeypatch)
@@ -2742,16 +2751,17 @@ def test_admin_custom_provider_status_uses_configured_proxy(monkeypatch, tmp_pat
     observed_proxies: list[str | None] = []
 
     class ProxyCapturingAsyncClient:
-        def __init__(self, *args, **kwargs):
-            observed_proxies.append(kwargs.get("proxy"))
+        def __init__(self, *args: object, **kwargs: object):
+            proxy = kwargs.get("proxy")
+            observed_proxies.append(proxy if isinstance(proxy, str) else None)
 
         async def __aenter__(self):
             return self
 
-        async def __aexit__(self, *args):
+        async def __aexit__(self, *args: object):
             return None
 
-        async def get(self, url: str, headers=None):
+        async def get(self, url: str, headers: dict[str, str] | None = None):
             return httpx.Response(200, json={"data": []})
 
     with patch(
@@ -2762,7 +2772,8 @@ def test_admin_custom_provider_status_uses_configured_proxy(monkeypatch, tmp_pat
 
     assert response.status_code == 200
     providers = {
-        provider["provider_id"]: provider for provider in response.json()["providers"]
+        string_payload(provider["provider_id"]): provider
+        for provider in object_array(response_object(response)["providers"])
     }
     assert providers["custom"]["status"] == "reachable"
     assert "http://127.0.0.1:9999" in observed_proxies
@@ -2809,7 +2820,7 @@ def test_admin_local_provider_failure_does_not_return_exception_text(
         async def __aexit__(self, *args: object):
             return None
 
-        async def get(self, url: str, headers=None):
+        async def get(self, url: str, headers: dict[str, str] | None = None):
             raise RuntimeError(
                 "Provider rejected credential CREDENTIAL[unrecognized-format-987654321]"
             )

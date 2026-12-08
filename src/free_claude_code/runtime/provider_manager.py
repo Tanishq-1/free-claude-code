@@ -86,13 +86,15 @@ def _merge_refresh_results(
             raise local_result
         if isinstance(local_result, ProviderModelRefreshResult):
             refreshed.extend(local_result.refreshed_provider_ids)
-            for provider_id in local_result.failed_provider_ids:
+            failed.extend(
+                provider_id
+                for provider_id in local_result.failed_provider_ids
                 if not is_optional_local_failure(
                     settings,
                     provider_id,
                     local_result.failure_messages.get(provider_id),
-                ):
-                    failed.append(provider_id)
+                )
+            )
             failure_messages.update(local_result.failure_messages)
     return ProviderModelRefreshResult(
         refreshed_provider_ids=tuple(refreshed),
