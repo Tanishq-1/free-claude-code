@@ -331,7 +331,7 @@ For another API endpoint, open **Providers → Custom providers → Add provider
 <details>
 <summary><strong>Local provider setup</strong></summary>
 
-FCC automatically discovers models from running local servers at startup. If you start a server later, click **Refresh models** in Admin to add its models to the picker.
+All three keyless local servers below are probed automatically while they run — discovered models appear as `ollama/<model>`, `lmstudio/<model>`, and `llamacpp/<model>` ids in the model list without extra configuration. Override any default URL (`OLLAMA_BASE_URL`, `LM_STUDIO_BASE_URL`, `LLAMACPP_BASE_URL`) to point somewhere else. If you start a server later, click **Refresh models** in Admin to add its models to the picker.
 
 ### LM Studio
 
