@@ -136,6 +136,8 @@ class ProviderDescriptor:
     credential_env: str | None = None
     credential_url: str | None = None
     static_credential: str | None = None
+    # Keyless endpoints (e.g. `custom`) accept requests without a credential.
+    credential_optional: bool = False
     default_base_url: str | None = None
     base_url_env: str | None = None
     proxy_env: str | None = None
@@ -152,7 +154,11 @@ class ProviderDescriptor:
     def configuration_envs(self) -> tuple[str, ...]:
         """Return env keys whose values must resolve for this provider to run."""
         envs = [
-            *((self.credential_env,) if self.credential_env else ()),
+            *(
+                (self.credential_env,)
+                if self.credential_env and not self.credential_optional
+                else ()
+            ),
             *(
                 (self.base_url_env,)
                 if self.base_url_env and self.default_base_url is None
@@ -823,6 +829,17 @@ PROVIDER_CATALOG: dict[str, ProviderDescriptor] = {
         default_base_url=OLLAMA_DEFAULT_BASE,
         base_url_env="OLLAMA_BASE_URL",
         local_probe_path="/api/tags",
+    ),
+    "custom": ProviderDescriptor(
+        provider_id="custom",
+        display_name="Custom (OpenAI-compatible)",
+        website_url="https://platform.openai.com/docs/api-reference",
+        logo_filename="custom.svg",
+        credential_env="CUSTOM_API_KEY",
+        default_base_url="",
+        base_url_env="CUSTOM_BASE_URL",
+        proxy_env="CUSTOM_PROXY",
+        local_probe_path="/models",
     ),
 }
 

@@ -350,6 +350,20 @@ _PROVIDER_FIELD_OVERRIDES: dict[str, ProviderFieldOverride] = {
             "Keys start with ci_live_; create one at cheaperinference.com/signup."
         ),
     },
+    "CUSTOM_BASE_URL": {
+        "label": "Custom Provider Base URL",
+        "description": (
+            "Base URL for a generic OpenAI-compatible Chat Completions endpoint "
+            "(for example https://your-host/v1). Required to enable the custom provider."
+        ),
+    },
+    "CUSTOM_API_KEY": {
+        "label": "Custom Provider API Key",
+        "description": (
+            "Optional API key for the custom OpenAI-compatible endpoint. "
+            "Leave blank if the endpoint does not require one."
+        ),
+    },
 }
 
 
