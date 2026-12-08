@@ -836,6 +836,7 @@ PROVIDER_CATALOG: dict[str, ProviderDescriptor] = {
         website_url="https://platform.openai.com/docs/api-reference",
         logo_filename="custom.svg",
         credential_env="CUSTOM_API_KEY",
+        credential_optional=True,
         default_base_url="",
         base_url_env="CUSTOM_BASE_URL",
         proxy_env="CUSTOM_PROXY",
